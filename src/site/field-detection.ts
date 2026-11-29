@@ -42,7 +42,10 @@ export interface TotpFieldSignals {
 
 const totpTypes = new Set(["", "text", "tel", "number", "password"]);
 const credentialAutocomplete = /^(?:username|email|current-password|new-password|cc-.*)$/;
-const notTotp = /captcha|coupon|promo|voucher|gift|discount|invite|referral|zip|postal|country|search|backup|recovery|user|client|access|account|email|card|cvv|cvc/;
+const notTotp = /captcha|coupon|promo|voucher|gift|discount|invite|referral|zip|postal|country|search|backup|recovery|email|card|cvv|cvc/;
+// Identity words veto a bare "code"/"token", and a strong hint only on a non-code-shaped input:
+// SPAs reuse inputs, so kite.zerodha.com's TOTP box keeps the User ID field's id="userid".
+const identityHint = /user|client|access|account/;
 // Substrings, not word matches: attribute names arrive as otp_code or lowercased otpCode.
 const strongTotpHint = /otp|mfa|2fa|one[\s_-]*time|two[\s_-]*(?:factor|step)|multi[\s_-]*factor|authenticator|verification[\s_-]*code|security[\s_-]*code|auth[\s_-]*code/;
 const weakTotpHint = /\bcode\b|\btoken\b/;
@@ -57,7 +60,9 @@ export function looksLikeTotpField(signals: TotpFieldSignals): boolean {
   if (credentialAutocomplete.test(autocomplete)) return false;
   const hint = signals.inputHint.toLowerCase();
   if (notTotp.test(hint)) return false;
-  if (strongTotpHint.test(hint)) return true;
+  const codeShaped = type === "tel" || type === "number" || (signals.maxLength >= 6 && signals.maxLength <= 10);
+  const identity = identityHint.test(hint);
+  if (strongTotpHint.test(hint)) return codeShaped || !identity;
   // A bare "code"/"token" label needs a code-shaped input too.
-  return weakTotpHint.test(hint) && (type === "tel" || type === "number" || (signals.maxLength >= 6 && signals.maxLength <= 10));
+  return weakTotpHint.test(hint) && !identity && codeShaped;
 }

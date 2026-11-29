@@ -77,6 +77,12 @@ describe("looksLikeTotpField on real attribute names", () => {
     expect(field("password", { type: "password", autocomplete: "current-password" })).toBe(false);
   });
 
+  it("lets a strong 2FA label win over a reused username id", () => {
+    // kite.zerodha.com: Vue reuses the User ID input (id="userid") for the External TOTP box.
+    expect(field("off  userid ••••••   External TOTP", { type: "number", autocomplete: "off", maxLength: 6 })).toBe(true);
+    expect(field("userid Enter user id to receive OTP", { maxLength: 20 })).toBe(false);
+  });
+
   it("needs a code-shaped input for a bare code label", () => {
     expect(field("code")).toBe(false);
     expect(field("code", { maxLength: 6 })).toBe(true);

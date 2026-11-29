@@ -144,7 +144,7 @@ function showFieldMenu(input: HTMLInputElement): void {
     const name = document.createElement("strong");
     name.textContent = item.name;
     const username = document.createElement("span");
-    username.textContent = totp ? "Verification code" : item.username || "Login";
+    username.textContent = totp ? `Verification code${item.username ? ` · ${item.username}` : ""}` : item.username || "Login";
     copy.append(name, username);
     const glyph = document.createElement("span");
     glyph.className = "fill-glyph";
