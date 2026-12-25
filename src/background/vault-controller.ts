@@ -24,7 +24,9 @@ import {
   getOrCreateDeviceIdentifier,
   readAccountMetadata,
   readAuthSession,
+  readLoginUsage,
   readServerSnapshot,
+  recordLoginUse,
   updateSessionUserKey,
   writeAccountMetadata,
   writeAuthSession,
@@ -290,7 +292,7 @@ export class VaultController {
 
   async list(request: VaultListRequest): Promise<VaultItemSummary[]> {
     const items = await this.requireVault();
-    return listVaultItems(items, request.query, request.currentUrl);
+    return listVaultItems(items, request.query, request.currentUrl, await readLoginUsage());
   }
 
   async detail(id: string, currentUrl?: string): Promise<VaultItemDetail> {
@@ -303,7 +305,9 @@ export class VaultController {
     if (item.reprompt && !this.isRepromptAuthorized(item)) {
       throw new Error("Confirm the master password for this protected login before filling it.");
     }
-    return fillActiveTab(item);
+    const filled = await fillActiveTab(item);
+    await recordLoginUse(id).catch(() => undefined);
+    return filled;
   }
 
   async totp(id: string): Promise<TotpResult> {
@@ -372,19 +376,21 @@ export class VaultController {
 
   async siteSuggestions(url: string): Promise<VaultItemSummary[]> {
     const insecure = new URL(url).protocol === "http:";
-    return listVaultItems(await this.requireVault(), "", url)
+    return listVaultItems(await this.requireVault(), "", url, await readLoginUsage())
       .filter((item) => item.matched && !(insecure && item.uri?.startsWith("https://")))
       .slice(0, 10);
   }
 
   async siteCredential(id: string, url: string): Promise<{ username: string; password: string }> {
     const item = await this.requireSiteItem(id, url);
+    await recordLoginUse(id).catch(() => undefined); // Ranking must never block a fill.
     return { username: item.username, password: item.password };
   }
 
   async siteTotp(id: string, url: string): Promise<TotpResult> {
     const item = await this.requireSiteItem(id, url);
     if (!item.totp) throw new Error("This login does not have an authenticator key.");
+    await recordLoginUse(id).catch(() => undefined);
     return generateTotp(item.totp);
   }
 
@@ -415,7 +421,9 @@ export class VaultController {
     if (previous?.fingerprint === fingerprint && previous.rememberUntil > Date.now()) {
       return this.pendingSitePrompt(tabId, url, frameId);
     }
-    if (matches.some((item) => item.username === username && item.password === password)) return null;
+    if (matches.some((item) => (!username || item.username === username) && item.password === password)) return null;
+    // Change-password forms often omit the username; with one login for the site it is unambiguous.
+    if (!username && matches.length === 1) username = matches[0]!.username;
     const update = matches.find(
       (item) => item.username === username && !item.organizationId && !item.reprompt,
     );

@@ -24,7 +24,7 @@ if (!document.documentElement.hasAttribute(marker)) {
 
 async function initialize(): Promise<void> {
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === "local" && changes.accountMetadata) suggestionsUrl = "";
+    if (area === "local" && (changes.accountMetadata || changes.loginUsage)) suggestionsUrl = "";
   });
   document.addEventListener("focusin", handleFocus, true);
   document.addEventListener("input", rememberInput, true);
@@ -57,7 +57,7 @@ function handleFocus(event: FocusEvent): void {
 function activateField(input: HTMLInputElement): void {
   activeField = input;
   activeFieldKind = fieldKind(input);
-  if (isUsernameField(input) && input.value) lastUsername = input.value;
+  rememberUsername(input);
   void loadSuggestions().then(() => {
     if (activeField !== input || !input.isConnected || !isCredentialField(input)) return;
     if (isUsernameField(input)) showFieldToggle(input);
@@ -113,7 +113,15 @@ function observeDynamicCredentialFields(): void {
 function rememberInput(event: Event): void {
   if (event.composedPath().some((target) => target instanceof Element && isExtensionElement(target))) return;
   const input = event.composedPath().find((target) => target instanceof HTMLInputElement);
-  if (input instanceof HTMLInputElement && isUsernameField(input) && input.value) lastUsername = input.value;
+  if (input instanceof HTMLInputElement) rememberUsername(input);
+}
+
+// Later password forms reuse this value, so only accept a sign-in identifier: one beside a
+// password, or the only field of a multi-step sign-in. Other forms also ask for names and emails.
+function rememberUsername(input: HTMLInputElement): void {
+  if (!input.value || !isUsernameField(input)) return;
+  if (input.autocomplete.toLowerCase() === "username" || eligibleFieldCount(input) === 1 ||
+    credentialInputs(fieldScope(input)).some(isPasswordField)) lastUsername = input.value;
 }
 
 function showFieldMenu(input: HTMLInputElement): void {
@@ -518,18 +526,24 @@ function isUsernameField(input: HTMLInputElement): boolean {
   if (isExtensionElement(input) || isTotpField(input)) return false;
   const type = input.type.toLowerCase();
   const hint = inputHint(input);
-  const root = input.getRootNode();
-  const scope = input.form ?? (root instanceof Document || root instanceof ShadowRoot ? root : document);
-  const eligibleFieldCount = credentialInputs(scope).filter((candidate) =>
-    canBeUsernameField(candidate.type, inputHint(candidate)),
-  ).length;
   return looksLikeUsernameField({
     type,
     autocomplete: input.autocomplete,
     inputHint: hint,
     contextHint: credentialContextHint(input),
-    eligibleFieldCount,
+    eligibleFieldCount: eligibleFieldCount(input),
   });
+}
+
+function fieldScope(input: HTMLInputElement): ParentNode {
+  const root = input.getRootNode();
+  return input.form ?? (root instanceof Document || root instanceof ShadowRoot ? root : document);
+}
+
+function eligibleFieldCount(input: HTMLInputElement): number {
+  return credentialInputs(fieldScope(input)).filter((candidate) =>
+    canBeUsernameField(candidate.type, inputHint(candidate)),
+  ).length;
 }
 
 function inputHint(input: HTMLInputElement): string {
@@ -546,7 +560,7 @@ function credentialContextHint(input: HTMLInputElement): string {
   const controls = form ? [...form.querySelectorAll<HTMLElement>('button,input[type="submit"],[role="button"]')]
     .map((control) => `${control.textContent ?? ""} ${control.getAttribute("aria-label") ?? ""}`)
     .join(" ") : "";
-  return `${document.title} ${location.pathname} ${form?.id ?? ""} ${form?.getAttribute("name") ?? ""} ${form?.getAttribute("action") ?? ""} ${form?.getAttribute("aria-label") ?? ""} ${controls}`;
+  return `${document.title} ${location.pathname} ${location.hash} ${form?.id ?? ""} ${form?.getAttribute("name") ?? ""} ${form?.getAttribute("action") ?? ""} ${form?.getAttribute("aria-label") ?? ""} ${controls}`;
 }
 
 function visible(input: HTMLInputElement): boolean {

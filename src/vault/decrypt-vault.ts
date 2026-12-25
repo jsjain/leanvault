@@ -6,6 +6,7 @@ import {
   sha256Base64,
 } from "../crypto/bitwarden-crypto";
 import type { VaultItem, VaultItemDetail, VaultItemSummary, VaultUri } from "./models";
+import type { LoginUsage } from "../shared/storage";
 
 export interface VaultDecryptionResult {
   items: VaultItem[];
@@ -61,6 +62,7 @@ export function listVaultItems(
   items: VaultItem[],
   queryInput: string,
   currentUrl?: string,
+  usage: LoginUsage = {},
 ): VaultItemSummary[] {
   const query = queryInput.trim().toLocaleLowerCase();
   return items
@@ -76,7 +78,11 @@ export function listVaultItems(
         item.uris.some((uri) => uri.uri.toLocaleLowerCase().includes(query))
       );
     })
-    .sort((left, right) => Number(right.matched) - Number(left.matched))
+    .sort((left, right) => {
+      if (!left.matched || !right.matched) return Number(right.matched) - Number(left.matched);
+      const [a, b] = [usage[left.item.id], usage[right.item.id]];
+      return (b?.count ?? 0) - (a?.count ?? 0) || (b?.lastUsed ?? 0) - (a?.lastUsed ?? 0);
+    })
     .map(({ item, matched }) => ({
       id: item.id,
       name: item.name,

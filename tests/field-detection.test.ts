@@ -89,3 +89,11 @@ describe("looksLikeTotpField on real attribute names", () => {
     expect(field("code", { type: "tel" })).toBe(true);
   });
 });
+
+it("never treats payee or nominee fields as the login username", () => {
+  const signals = { type: "text", autocomplete: "", inputHint: "", contextHint: "", eligibleFieldCount: 1 };
+  expect(looksLikeUsernameField({ ...signals, inputHint: "payee account name" })).toBe(false);
+  expect(looksLikeUsernameField({ ...signals, type: "email", autocomplete: "email", inputHint: "nominee email" })).toBe(false);
+  expect(looksLikeUsernameField({ ...signals, inputHint: "accountname", contextHint: "My Bank /add-beneficiary Continue" })).toBe(false);
+  expect(looksLikeUsernameField({ ...signals, inputHint: "username", contextHint: "My Bank /login" })).toBe(true);
+});

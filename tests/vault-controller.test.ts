@@ -273,3 +273,59 @@ it("delete refuses an unauthorized reprompt item and trashes a normal one", asyn
   await controller.deleteLogin("plain");
   expect(calls[0]).toBe("PUT https://vault.example.com/api/ciphers/plain/delete");
 });
+
+it("updates the site's only login when a password form has no username", async () => {
+  const login = { name: "Bank", username: "alice", password: "old", uri: "https://bank.example" };
+  payload = { Ciphers: [{ ...await createEncryptedLogin(login, key), Id: "login" }] };
+  const controller = new VaultController();
+  await controller.sync();
+  expect(await controller.inspectSiteLogin(1, "https://bank.example/login", "", "old", options)).toBeNull();
+  expect(await controller.inspectSiteLogin(1, "https://bank.example/change", "", "new", options))
+    .toMatchObject({ action: "update", name: "Bank", username: "alice", password: "new" });
+  expect(await controller.inspectSiteLogin(2, "https://bank.example/login", "bob", "new", options))
+    .toMatchObject({ action: "save", username: "bob" });
+});
+
+it("does not guess between several logins when the username is unknown", async () => {
+  const login = { name: "Bank", username: "alice", password: "old", uri: "https://bank.example" };
+  payload = { Ciphers: [
+    { ...await createEncryptedLogin(login, key), Id: "a" },
+    { ...await createEncryptedLogin({ ...login, username: "bob", password: "other" }, key), Id: "b" },
+  ] };
+  const controller = new VaultController();
+  await controller.sync();
+  expect(await controller.inspectSiteLogin(1, "https://bank.example/login", "", "other", options)).toBeNull();
+  expect(await controller.inspectSiteLogin(1, "https://bank.example/change", "", "new", options))
+    .toMatchObject({ action: "save", username: "" });
+});
+
+it("ranks a site's logins by how often they are filled, until logout", async () => {
+  vi.useFakeTimers();
+  const login = { name: "Broker", username: "alice", password: "a", uri: "https://broker.example", totp: "JBSWY3DPEHPK3PXP" };
+  payload = { Ciphers: [
+    { ...await createEncryptedLogin(login, key), Id: "a" },
+    { ...await createEncryptedLogin({ ...login, username: "bob" }, key), Id: "b" },
+  ] };
+  const url = "https://broker.example/login";
+  const controller = new VaultController();
+  await controller.sync();
+  const order = async () => (await controller.siteSuggestions(url)).map((item) => item.id);
+  expect(await order()).toEqual(["a", "b"]);
+  await controller.siteCredential("b", url);
+  await controller.siteTotp("b", url); // The same sign-in, so it counts once.
+  expect(await order()).toEqual(["b", "a"]);
+  expect((await controller.list({ type: "vault.list", query: "", currentUrl: url })).map((item) => item.id)).toEqual(["b", "a"]);
+  expect((await controller.list({ type: "vault.list", query: "" })).map((item) => item.id)).toEqual(["a", "b"]);
+  await vi.advanceTimersByTimeAsync(600_000);
+  await controller.siteTotp("a", url);
+  expect(await order()).toEqual(["a", "b"]); // Equal counts: the most recent wins.
+  await vi.advanceTimersByTimeAsync(600_000);
+  await controller.siteCredential("b", url);
+  await vi.advanceTimersByTimeAsync(600_000);
+  await controller.siteCredential("b", url);
+  await vi.advanceTimersByTimeAsync(600_000);
+  await controller.siteCredential("a", url);
+  expect(await order()).toEqual(["b", "a"]);
+  await controller.logout();
+  expect(local.loginUsage).toBeUndefined();
+});

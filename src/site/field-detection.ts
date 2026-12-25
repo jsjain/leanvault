@@ -9,6 +9,8 @@ export interface UsernameFieldSignals {
 const supportedTypes = new Set(["", "text", "email", "tel", "search"]);
 const explicitUsername = /user[\s_-]*(?:name|id)|login[\s_-]*(?:name|id)|e[\s_-]*mail|email|identifier|account[\s_-]*name/;
 const nonCredential = /search|query|one[\s_-]*time|otp|verification|security[\s_-]*code|captcha|coupon|promo/;
+// Banking forms that name another person, never the account being signed in to.
+const otherParty = /payee|nominee|beneficiar/;
 const loginContext = /sign[\s_-]*in|log[\s_-]*in|login|authenticate|authentication|session|continue|next/;
 
 export function looksLikeUsernameField(signals: UsernameFieldSignals): boolean {
@@ -17,6 +19,7 @@ export function looksLikeUsernameField(signals: UsernameFieldSignals): boolean {
 
   const autocomplete = signals.autocomplete.toLowerCase();
   const inputHint = signals.inputHint.toLowerCase();
+  if (otherParty.test(`${inputHint} ${signals.contextHint.toLowerCase()}`)) return false;
   if (["username", "email"].includes(autocomplete)) return true;
   if (nonCredential.test(inputHint)) return false;
   if (type === "email" || explicitUsername.test(inputHint)) return true;

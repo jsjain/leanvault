@@ -585,7 +585,11 @@ function createItemRow(item: VaultItemSummary): HTMLElement {
   icon.className = "item-icon";
   icon.textContent = item.name.trim().charAt(0).toLocaleUpperCase() || "•";
   const favicon = siteFavicon(item.uri);
-  if (favicon) icon.append(favicon);
+  if (favicon) {
+    icon.append(favicon);
+    // Logos can be transparent, so drop the fallback letter once one loads.
+    favicon.addEventListener("load", () => icon.replaceChildren(favicon));
+  }
 
   const main = document.createElement("div");
   main.className = "item-main";

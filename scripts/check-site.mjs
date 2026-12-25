@@ -67,9 +67,43 @@ try {
     assert.equal(await page.evaluate(() => window.messages.filter((m) => m.type === "site.inspect").length), capturesBeforeMfa, "MFA codes must not be captured as new passwords");
     await page.close();
   }
+  // A single-page bank: payee details must not become the username of a later password change.
+  const bank = await browser.newPage();
+  await bank.route("https://bank.example/**", (route) => route.fulfill({ contentType: "text/html", body: "<title>Bank</title><main></main>" }));
+  await bank.goto("https://bank.example/app");
+  await bank.evaluate(() => {
+    window.captures = [];
+    window.chrome = { storage: { onChanged: { addListener() {} } }, runtime: { sendMessage: async (message) => {
+      if (message.type === "site.inspect") window.captures.push([message.username, message.password]);
+      return { ok: true, data: message.type === "site.suggestions" ? { type: "siteSuggestions", items: [] } : { type: "sitePrompt", prompt: null } };
+    } } };
+    document.addEventListener("submit", (event) => event.preventDefault());
+  });
+  await bank.addScriptTag({ content: bundle.outputFiles[0].text });
+  const show = (html) => bank.evaluate((value) => { document.querySelector("main").innerHTML = value; }, html);
+  const payTo = '<form><input name="accountName"><input name="email" type="email"><input name="ifsc"><button>Continue</button></form>';
+  const changePassword = '<form><input id="old" type="password"><input id="new" type="password"><button>Submit</button></form>';
+  await show(payTo);
+  await bank.locator("[name=accountName]").fill("Ravi Payee");
+  await bank.locator("[name=email]").fill("ravi@example.com");
+  await show(changePassword);
+  await bank.locator("#old").fill("old");
+  await bank.locator("#new").fill("new");
+  await bank.locator("form > button").click();
+  assert.deepEqual(await bank.evaluate(() => window.captures), [["", "new"]], "payee details must not be captured as the username");
+  await show('<form><input name="userid"><button>Next</button></form>');
+  await bank.locator("[name=userid]").fill("alice");
+  await show(payTo);
+  await bank.locator("[name=accountName]").fill("Ravi Payee");
+  await show('<form><input id="new" type="password"><button>Sign in</button></form>');
+  await bank.locator("#new").fill("newer");
+  await bank.locator("form > button").click();
+  assert.deepEqual(await bank.evaluate(() => window.captures.at(-1)), ["alice", "newer"], "multi-step sign-in must keep its username");
+  await bank.close();
   const popup = await browser.newPage();
   const html = (await readFile("src/popup/index.html", "utf8")).replace(/<script[^>]*>[\s\S]*?<\/script>/g, "");
   await popup.route("https://extension.test/**", (route) => route.fulfill({ contentType: "text/html", body: html }));
+  await popup.route("https://extension.test/_favicon/**", (route) => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="9"/></svg>' }));
   await popup.goto("https://extension.test/");
   await popup.evaluate(() => {
     window.itemName = "Before sync";
@@ -78,7 +112,7 @@ try {
       tabs: { query: async () => [] },
       storage: { onChanged: { addListener: (listener) => { window.syncListener = listener; } } },
       runtime: {
-        getManifest: () => ({ version: "1.1.2" }),
+        getManifest: () => ({ version: "1.2.0" }),
         getURL: (path) => `https://extension.test${path}`,
         sendMessage: async (message) => {
           let data;
@@ -90,7 +124,7 @@ try {
           if (message.type === "app.getState") data = { type: "state", state: {
             phase: "unlocked", snapshot: { baseUrl: "https://vault.example.com" }, email: "alice@example.com", itemCount: 1, decryptionFailures: 0,
           } };
-          if (message.type === "vault.list") data = { type: "items", items: [{ id: "login", name: window.itemName, username: "alice", favorite: false, requiresReprompt: false, editable: true, matched: false }] };
+          if (message.type === "vault.list") data = { type: "items", items: [{ id: "login", name: window.itemName, username: "alice", uri: "https://example.com", favorite: false, requiresReprompt: false, editable: true, matched: false }] };
           return { ok: true, data };
         },
       },
@@ -99,6 +133,8 @@ try {
   const popupBundle = await build({ entryPoints: ["src/popup/index.ts"], bundle: true, write: false, format: "iife" });
   await popup.addScriptTag({ content: popupBundle.outputFiles[0].text });
   await popup.getByText("Before sync", { exact: true }).waitFor();
+  await popup.waitForFunction(() => document.querySelector(".item-icon img")?.complete);
+  assert.equal(await popup.locator(".item-icon").textContent(), "", "the fallback letter must not show behind a loaded logo");
   await popup.evaluate(() => { window.itemName = "After sync"; window.syncListener({ accountMetadata: { newValue: { lastSync: "new" } } }, "local"); });
   await popup.getByText("After sync", { exact: true }).waitFor({ timeout: 2_000 });
   await popup.locator("#add-login").click();

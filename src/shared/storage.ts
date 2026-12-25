@@ -10,6 +10,7 @@ import { readVaultTimeoutMinutes } from "./settings";
 const SERVER_SNAPSHOT_KEY = "serverSnapshot";
 const ACCOUNT_KEY = "accountMetadata";
 const DEVICE_IDENTIFIER_KEY = "deviceIdentifier";
+const LOGIN_USAGE_KEY = "loginUsage";
 const SESSION_KEY = "authSession";
 
 export interface AccountMetadata {
@@ -60,7 +61,24 @@ export async function writeAccountMetadata(account: AccountMetadata): Promise<vo
 }
 
 export async function clearAccountMetadata(): Promise<void> {
-  await chrome.storage.local.remove(ACCOUNT_KEY);
+  await Promise.all([chrome.storage.local.remove(ACCOUNT_KEY), chrome.storage.local.remove(LOGIN_USAGE_KEY)]);
+}
+
+/** Fill counts by vault item id, used only to order suggestions on this device. */
+export type LoginUsage = Record<string, { count: number; lastUsed: number }>;
+
+export async function readLoginUsage(): Promise<LoginUsage> {
+  const result = (await chrome.storage.local.get(LOGIN_USAGE_KEY)) as { [LOGIN_USAGE_KEY]?: LoginUsage };
+  return result[LOGIN_USAGE_KEY] ?? {};
+}
+
+export async function recordLoginUse(id: string): Promise<void> {
+  const usage = await readLoginUsage();
+  const previous = usage[id];
+  // The password and 2FA fills of one sign-in count once.
+  if (previous && Date.now() - previous.lastUsed < 300_000) return;
+  usage[id] = { count: (previous?.count ?? 0) + 1, lastUsed: Date.now() };
+  await chrome.storage.local.set({ [LOGIN_USAGE_KEY]: usage });
 }
 
 export async function getOrCreateDeviceIdentifier(): Promise<string> {
