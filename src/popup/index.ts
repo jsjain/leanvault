@@ -62,11 +62,13 @@ const search = element<HTMLInputElement>("search");
 const itemList = element<HTMLDivElement>("item-list");
 const emptyState = element<HTMLParagraphElement>("empty-state");
 const vaultContext = element<HTMLParagraphElement>("vault-context");
+const detailIcon = element<HTMLSpanElement>("detail-icon");
 const detailName = element<HTMLHeadingElement>("detail-name");
 const detailUri = element<HTMLParagraphElement>("detail-uri");
 const detailUsername = element<HTMLSpanElement>("detail-username");
 const detailPassword = element<HTMLSpanElement>("detail-password");
 const detailTotp = element<HTMLSpanElement>("detail-totp");
+const detailTotpTimer = element<HTMLSpanElement>("detail-totp-timer");
 const totpRow = element<HTMLDivElement>("totp-row");
 const passwordRow = element<HTMLDivElement>("password-row");
 const fillDetail = element<HTMLButtonElement>("fill-detail");
@@ -91,6 +93,8 @@ const settingsAccount = element<HTMLParagraphElement>("settings-account");
 const settingsServer = element<HTMLParagraphElement>("settings-server");
 const appVersion = element<HTMLParagraphElement>("app-version");
 const generatorOutput = element<HTMLInputElement>("generator-output");
+const generatorStrengthBar = element<HTMLDivElement>("generator-strength-bar");
+const generatorStrengthLabel = element<HTMLSpanElement>("generator-strength-label");
 const generatorLength = element<HTMLInputElement>("generator-length");
 const generatorLengthValue = element<HTMLOutputElement>("generator-length-value");
 const generatorUppercase = element<HTMLInputElement>("generator-uppercase");
@@ -114,6 +118,10 @@ let browserOptions: BrowserIntegrationOptions = { ...DEFAULT_BROWSER_INTEGRATION
 let generatorOptions: StoredGeneratorOptions = { ...DEFAULT_GENERATOR_OPTIONS };
 let totalItems = 0;
 let currentView: keyof typeof views = "setup";
+let statusTimer: number | undefined;
+let totpInterval: number | undefined;
+let totpRemaining = 0;
+let totpItemId: string | null = null;
 
 void initialize().catch(showError);
 
@@ -181,9 +189,10 @@ element("generate-password").addEventListener("click", () => {
   loginPassword.select();
 });
 element("generator-refresh").addEventListener("click", refreshGeneratedPassword);
-element("generator-copy").addEventListener("click", () =>
-  void copySecret(generatorOutput.value, "Generated password copied."),
-);
+element("generator-regenerate-inline").addEventListener("click", refreshGeneratedPassword);
+element("generator-copy").addEventListener("click", () => {
+  void copySecret(generatorOutput.value, "Generated password copied.", element<HTMLButtonElement>("generator-copy"));
+});
 element("generator-use").addEventListener("click", () => {
   const password = generatorOutput.value;
   openEditor();
@@ -210,18 +219,24 @@ excludedDomainForm.addEventListener("submit", (event) => {
   void addExcludedDomain();
 });
 fillDetail.addEventListener("click", () => selectedItem && void fill(selectedItem.id));
+detailUri.addEventListener("click", () => {
+  if (selectedItem?.uri) void openWebsite(selectedItem.uri);
+});
 element("copy-username").addEventListener("click", () =>
-  selectedItem && void copySecret(selectedItem.username, "Username copied."),
+  selectedItem && void copySecret(selectedItem.username, "Username copied.", element<HTMLButtonElement>("copy-username")),
 );
 element("copy-password").addEventListener("click", () =>
-  selectedItem && void copySecret(selectedItem.password, "Password copied."),
+  selectedItem && void copySecret(selectedItem.password, "Password copied.", element<HTMLButtonElement>("copy-password")),
 );
 element("copy-totp").addEventListener("click", () => void copyTotp());
 twoFactorProvider.addEventListener("change", updateTwoFactorControls);
 sendEmailCode.addEventListener("click", () => void requestEmailCode());
 element("reveal-password").addEventListener("click", () => {
   const hidden = detailPassword.classList.toggle("password-mask");
-  element<HTMLButtonElement>("reveal-password").textContent = hidden ? "Show" : "Hide";
+  const button = element<HTMLButtonElement>("reveal-password");
+  button.replaceChildren(iconSvg(hidden ? "eye" : "eye-off"));
+  button.title = hidden ? "Show password" : "Hide password";
+  button.setAttribute("aria-label", hidden ? "Show password" : "Hide password");
 });
 search.addEventListener("input", () => void loadItems());
 
@@ -346,6 +361,7 @@ function normalizeExcludedDomain(value: string): string {
 
 function updateSiteAccessButton(): void {
   siteAccess.textContent = siteIntegrationEnabled ? "Enabled" : "Enable";
+  siteAccess.classList.toggle("is-enabled", siteIntegrationEnabled);
   siteAccess.title = siteIntegrationEnabled ? "Disable website integration" : "Enable website integration";
 }
 
@@ -595,13 +611,21 @@ function createItemRow(item: VaultItemSummary): HTMLElement {
   main.className = "item-main";
   main.tabIndex = 0;
   const name = document.createElement("div");
-  name.className = "item-name truncate";
-  name.textContent = `${item.favorite ? "★ " : ""}${item.name}`;
+  name.className = "item-name";
+  if (item.favorite) {
+    const star = iconSvg("star", "icon icon-star");
+    star.setAttribute("aria-label", "Favorite");
+    name.append(star);
+  }
+  const nameText = document.createElement("span");
+  nameText.className = "item-name-text truncate";
+  nameText.textContent = item.name;
+  name.append(nameText);
   if (item.matched) {
     const dot = document.createElement("span");
     dot.className = "match-dot";
-    dot.textContent = "●";
     dot.title = "Matches this page";
+    dot.setAttribute("aria-label", "Matches this page");
     name.append(dot);
   }
   const meta = document.createElement("div");
@@ -629,31 +653,34 @@ function createItemRow(item: VaultItemSummary): HTMLElement {
     );
     actions.append(fillButton);
   }
-  if (item.uri) actions.append(rowIconButton("↗", "Open website", () => void openWebsite(item.uri!)));
-  const copyButton = rowIconButton("⧉", "Copy");
+  if (item.uri) actions.append(rowIconButton("external-link", "Open website", () => void openWebsite(item.uri!)));
+  const copyButton = rowIconButton("copy", "Copy");
   const copyMenu = floatingMenu(copyButton);
   const choose = (action: () => void) => () => {
     copyMenu.hidePopover();
     action();
   };
-  if (item.username) copyMenu.append(itemAction("Copy username", choose(() => void copySecret(item.username, "Username copied."))));
-  copyMenu.append(itemAction("Copy password", choose(() => void copyItemPassword(item.id))));
-  if (item.hasTotp) copyMenu.append(itemAction("Copy verification code", choose(() => void copyItemTotp(item))));
+  if (item.username) copyMenu.append(itemAction("Copy username", "user", choose(() => void copySecret(item.username, "Username copied.", copyButton))));
+  copyMenu.append(itemAction("Copy password", "key", choose(() => void copyItemPassword(item.id, copyButton))));
+  if (item.hasTotp) copyMenu.append(itemAction("Copy code", "clock", choose(() => void copyItemTotp(item, copyButton))));
   actions.append(copyButton);
 
-  const moreButton = rowIconButton("⋮", "More actions");
+  const moreButton = rowIconButton("more", "More actions");
   const menu = floatingMenu(moreButton);
   const chooseMore = (action: () => void) => () => {
     menu.hidePopover();
     action();
   };
   menu.append(
-    itemAction("Copy username", chooseMore(() => void copySecret(item.username, "Username copied."))),
-    itemAction("Copy password", chooseMore(() => void copyItemPassword(item.id))),
+    itemAction("Copy username", "user", chooseMore(() => void copySecret(item.username, "Username copied.", copyButton))),
+    itemAction("Copy password", "key", chooseMore(() => void copyItemPassword(item.id, copyButton))),
   );
   if (item.editable) {
-    menu.append(itemAction("Edit", chooseMore(() => void editItem(item.id))));
-    const del = itemAction("Delete", () => {});
+    const divider = document.createElement("div");
+    divider.className = "menu-divider";
+    menu.append(divider, itemAction("Edit", "pencil", chooseMore(() => void editItem(item.id))));
+    const del = itemAction("Delete", "trash", () => {});
+    del.classList.add("menu-danger");
     confirmClick(del, () => {
       menu.hidePopover();
       void deleteItem(item.id);
@@ -716,16 +743,17 @@ function floatingMenu(trigger: HTMLButtonElement): HTMLDivElement {
 
 // Arms on first click, runs the action on a second click within 4 seconds.
 function confirmClick(button: HTMLButtonElement, action: () => void): void {
-  const label = button.textContent;
+  const labelEl = button.querySelector("span") ?? button;
+  const label = labelEl.textContent;
   let timer: number | undefined;
   const reset = () => {
     clearTimeout(timer);
     timer = undefined;
-    button.textContent = label;
+    labelEl.textContent = label;
   };
   button.addEventListener("click", () => {
     if (timer === undefined) {
-      button.textContent = "Click again to delete";
+      labelEl.textContent = "Click again to delete";
       timer = window.setTimeout(reset, 4000);
       return;
     }
@@ -771,8 +799,16 @@ async function getItemDetail(id: string): Promise<VaultItemDetail> {
 
 function renderDetail(item: VaultItemDetail): void {
   selectedItem = item;
+  detailIcon.textContent = item.name.trim().charAt(0).toLocaleUpperCase() || "•";
+  const favicon = siteFavicon(item.uri);
+  if (favicon) {
+    detailIcon.append(favicon);
+    favicon.addEventListener("load", () => detailIcon.replaceChildren(favicon));
+  }
   detailName.textContent = item.name;
   detailUri.textContent = item.uri ?? "No website saved";
+  detailUri.classList.toggle("detail-uri-link", Boolean(item.uri));
+  detailUri.title = item.uri ? `Open ${item.uri}` : "";
   detailUsername.textContent = item.username || "—";
   detailPassword.textContent = item.password || "—";
   detailPassword.classList.add("password-mask");
@@ -783,36 +819,125 @@ function renderDetail(item: VaultItemDetail): void {
   editLogin.hidden = !item.editable || item.protected;
   deleteLogin.hidden = editLogin.hidden;
   detailTotp.textContent = item.hasTotp ? "Loading…" : "";
-  element<HTMLButtonElement>("reveal-password").textContent = "Show";
+  detailTotpTimer.hidden = true;
+  const revealBtn = element<HTMLButtonElement>("reveal-password");
+  revealBtn.replaceChildren(iconSvg("eye"));
+  revealBtn.title = "Show password";
+  revealBtn.setAttribute("aria-label", "Show password");
   showView("detail");
   if (item.protected) {
     repromptPassword.focus();
   }
   if (item.hasTotp) {
-    void refreshTotp();
+    startTotpRefresh(item.id);
   }
 }
 
-function itemAction(label: string, action: () => void): HTMLButtonElement {
+type IconName =
+  | "external-link"
+  | "copy"
+  | "check"
+  | "more"
+  | "user"
+  | "key"
+  | "clock"
+  | "pencil"
+  | "trash"
+  | "star"
+  | "eye"
+  | "eye-off";
+
+const ICON_PATHS: Record<IconName, string[]> = {
+  "external-link": [
+    "M15 3h6v6",
+    "M10 14 21 3",
+    "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6",
+  ],
+  copy: [
+    "M9 9h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V11a2 2 0 0 1 2-2z",
+    "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1",
+  ],
+  check: ["M20 6 9 17l-5-5"],
+  more: [
+    "M12 5a1 1 0 1 0 0.01 0",
+    "M12 12a1 1 0 1 0 0.01 0",
+    "M12 19a1 1 0 1 0 0.01 0",
+  ],
+  user: [
+    "M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2",
+    "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
+  ],
+  key: [
+    "m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4",
+    "m21 2-9.6 9.6",
+    "M7.5 19a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9z",
+  ],
+  clock: [
+    "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z",
+    "M12 6v6l4 2",
+  ],
+  pencil: [
+    "M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z",
+    "m15 5 4 4",
+  ],
+  trash: [
+    "M3 6h18",
+    "M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6",
+    "M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2",
+    "M10 11v6",
+    "M14 11v6",
+  ],
+  star: [
+    "M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z",
+  ],
+  eye: [
+    "M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0",
+    "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+  ],
+  "eye-off": [
+    "M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49",
+    "M14.084 14.158a3 3 0 0 1-4.242-4.242",
+    "M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143",
+    "m2 2 20 20",
+  ],
+};
+
+function iconSvg(name: IconName, className = "icon icon-sm"): SVGSVGElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", className);
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of ICON_PATHS[name]) {
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+function itemAction(label: string, iconName: IconName, action: () => void): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
-  button.textContent = label;
+  const text = document.createElement("span");
+  text.textContent = label;
+  button.append(iconSvg(iconName, "icon icon-xs"), text);
   button.addEventListener("click", action);
   return button;
 }
 
-function rowIconButton(glyph: string, label: string, action?: () => void): HTMLButtonElement {
+function rowIconButton(iconName: IconName, label: string, action?: () => void): HTMLButtonElement {
   const button = document.createElement("button");
   button.className = "row-icon-button";
   button.type = "button";
-  button.textContent = glyph;
+  button.append(iconSvg(iconName, "icon icon-sm"));
   button.title = label;
   button.setAttribute("aria-label", label);
   if (action) button.addEventListener("click", action);
   return button;
 }
 
-async function copyItemPassword(id: string): Promise<void> {
+async function copyItemPassword(id: string, feedbackButton?: HTMLButtonElement): Promise<void> {
   try {
     const item = await getItemDetail(id);
     if (item.protected) {
@@ -820,13 +945,13 @@ async function copyItemPassword(id: string): Promise<void> {
       showStatus("Confirm your master password before copying this password.", "neutral");
       return;
     }
-    await copySecret(item.password, "Password copied.");
+    await copySecret(item.password, "Password copied.", feedbackButton);
   } catch (error) {
     showError(error);
   }
 }
 
-async function copyItemTotp(item: VaultItemSummary): Promise<void> {
+async function copyItemTotp(item: VaultItemSummary, feedbackButton?: HTMLButtonElement): Promise<void> {
   try {
     if (item.requiresReprompt) {
       renderDetail(await getItemDetail(item.id));
@@ -835,7 +960,7 @@ async function copyItemTotp(item: VaultItemSummary): Promise<void> {
     }
     const data = await request({ type: "vault.totp", id: item.id });
     if (data.type !== "totp") throw new Error("The background worker returned an invalid authenticator code.");
-    await copySecret(data.code, "Authenticator code copied.");
+    await copySecret(data.code, "Authenticator code copied.", feedbackButton);
   } catch (error) {
     showError(error);
   }
@@ -950,12 +1075,47 @@ function refreshGeneratedPassword(): void {
   generatorLengthValue.value = generatorLength.value;
   try {
     generatorSymbolSet.disabled = !generatorSymbols.checked;
-    generatorOutput.value = generatePassword(currentGeneratorOptions());
+    const password = generatePassword(currentGeneratorOptions());
+    generatorOutput.value = password;
+    updatePasswordStrength(password);
     clearStatus();
   } catch (error) {
     generatorOutput.value = "";
+    updatePasswordStrength("");
     showError(error);
   }
+}
+
+function updatePasswordStrength(password: string): void {
+  if (!password) {
+    generatorStrengthBar.style.width = "0%";
+    generatorStrengthLabel.textContent = "—";
+    generatorStrengthLabel.style.color = "var(--muted)";
+    return;
+  }
+  let pool = 0;
+  if (/[a-z]/.test(password)) pool += 26;
+  if (/[A-Z]/.test(password)) pool += 26;
+  if (/\d/.test(password)) pool += 10;
+  if (/[^a-zA-Z\d]/.test(password)) pool += 32;
+  const entropy = password.length * Math.log2(Math.max(1, pool));
+  const pct = Math.min(100, Math.round((entropy / 128) * 100));
+  let label = "Weak";
+  let color = "var(--danger)";
+  if (entropy >= 100) {
+    label = "Excellent";
+    color = "var(--success)";
+  } else if (entropy >= 72) {
+    label = "Strong";
+    color = "#60a5fa";
+  } else if (entropy >= 48) {
+    label = "Fair";
+    color = "var(--warning)";
+  }
+  generatorStrengthBar.style.width = `${pct}%`;
+  generatorStrengthBar.style.backgroundColor = color;
+  generatorStrengthLabel.textContent = label;
+  generatorStrengthLabel.style.color = color;
 }
 
 async function authorizeReprompt(): Promise<void> {
@@ -984,18 +1144,55 @@ async function authorizeReprompt(): Promise<void> {
   }
 }
 
+function stopTotpRefresh(): void {
+  if (totpInterval !== undefined) {
+    clearInterval(totpInterval);
+    totpInterval = undefined;
+  }
+  totpItemId = null;
+}
+
+function startTotpRefresh(id: string): void {
+  stopTotpRefresh();
+  totpItemId = id;
+  void refreshTotp();
+  totpInterval = window.setInterval(() => {
+    if (currentView !== "detail" || totpItemId !== id) {
+      stopTotpRefresh();
+      return;
+    }
+    if (totpRemaining <= 1) {
+      void refreshTotp();
+      return;
+    }
+    totpRemaining -= 1;
+    renderTotpTimer(totpRemaining);
+  }, 1000);
+}
+
+function renderTotpTimer(seconds: number): void {
+  detailTotpTimer.textContent = `${seconds}s`;
+  detailTotpTimer.classList.toggle("is-expiring", seconds <= 5);
+  detailTotpTimer.hidden = false;
+}
+
 async function refreshTotp(): Promise<void> {
   if (!selectedItem?.hasTotp) {
     return;
   }
+  const id = selectedItem.id;
   try {
-    const data = await request({ type: "vault.totp", id: selectedItem.id });
+    const data = await request({ type: "vault.totp", id });
     if (data.type !== "totp") {
       throw new Error("The background worker returned an invalid authenticator code.");
     }
-    detailTotp.textContent = `${data.code} · ${data.remaining}s`;
+    if (totpItemId !== id) return;
+    totpRemaining = data.remaining;
+    detailTotp.textContent = data.code.replace(/^(\d{3})(\d{3})$/, "$1 $2");
+    renderTotpTimer(data.remaining);
   } catch (error) {
     detailTotp.textContent = "Unavailable";
+    detailTotpTimer.hidden = true;
     showError(error);
   }
 }
@@ -1009,8 +1206,10 @@ async function copyTotp(): Promise<void> {
     if (data.type !== "totp") {
       throw new Error("The background worker returned an invalid authenticator code.");
     }
-    await copySecret(data.code, "Authenticator code copied.");
-    detailTotp.textContent = `${data.code} · ${data.remaining}s`;
+    await copySecret(data.code, "Authenticator code copied.", element<HTMLButtonElement>("copy-totp"));
+    totpRemaining = data.remaining;
+    detailTotp.textContent = data.code.replace(/^(\d{3})(\d{3})$/, "$1 $2");
+    renderTotpTimer(data.remaining);
   } catch (error) {
     showError(error);
   }
@@ -1110,13 +1309,21 @@ function providerName(provider: number): string {
   return ({ 0: "Authenticator app", 1: "Email", 3: "YubiKey", 8: "Recovery code" } as Record<number, string>)[provider] ?? `Method ${provider}`;
 }
 
-async function copySecret(value: string, message: string): Promise<void> {
+async function copySecret(value: string, message: string, feedbackButton?: HTMLButtonElement): Promise<void> {
   try {
     if (!value) {
       throw new Error("This field is empty.");
     }
     await navigator.clipboard.writeText(value);
     showStatus(message, "success");
+    if (feedbackButton) {
+      feedbackButton.replaceChildren(iconSvg("check", "icon icon-sm"));
+      feedbackButton.classList.add("is-copied");
+      window.setTimeout(() => {
+        feedbackButton.replaceChildren(iconSvg("copy", "icon icon-sm"));
+        feedbackButton.classList.remove("is-copied");
+      }, 1500);
+    }
   } catch (error) {
     showError(error);
   }
@@ -1143,6 +1350,7 @@ async function request(value: ExtensionRequest): Promise<ResponseData> {
 }
 
 function showView(name: keyof typeof views): void {
+  if (name !== "detail") stopTotpRefresh();
   currentView = name;
   for (const [key, view] of Object.entries(views)) {
     view.hidden = key !== name;
@@ -1151,7 +1359,7 @@ function showView(name: keyof typeof views): void {
   const mainTab = name === "vault" || name === "generator" || name === "settings";
   document.body.classList.toggle("nav-hidden", !mainTab);
   bottomNav.hidden = !mainTab;
-  addLogin.hidden = !mainTab;
+  addLogin.hidden = name !== "vault" && name !== "generator";
   accountAvatar.hidden = !unlockedView;
   statePill.hidden = unlockedView;
   brandMark.hidden = unlockedView;
@@ -1192,13 +1400,21 @@ function setBusy(button: HTMLButtonElement, busy: boolean, label: string): void 
 }
 
 function clearStatus(): void {
+  if (statusTimer !== undefined) {
+    clearTimeout(statusTimer);
+    statusTimer = undefined;
+  }
   status.textContent = "";
   status.className = "status";
 }
 
 function showStatus(message: string, style: "neutral" | "success" | "error"): void {
+  clearStatus();
   status.textContent = message;
   status.className = `status ${style === "success" ? "success-text" : style === "error" ? "error-text" : ""}`;
+  if (style === "success") {
+    statusTimer = window.setTimeout(clearStatus, 3000);
+  }
 }
 
 function showError(error: unknown): void {

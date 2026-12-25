@@ -131,7 +131,7 @@ function showFieldMenu(input: HTMLInputElement): void {
   if (items.length === 0 && (totp || input.type.toLowerCase() !== "password")) return;
   const host = overlayHost("leanvault-field-menu", input);
   const root = host.shadowRoot!;
-  root.innerHTML = `<style>${styles}</style><div class="field-menu" role="listbox"><div class="menu-title"><span>LeanVault</span><button class="menu-close" type="button" aria-label="Dismiss autofill suggestions" title="Dismiss">×</button></div><div class="choices"></div></div>`;
+  root.innerHTML = `<style>${styles}</style><div class="field-menu" role="listbox"><div class="menu-title"><span class="menu-brand"><svg class="brand-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 20 5.7v6.2c0 5.4-3.3 9.2-8 11.2-4.7-2-8-5.8-8-11.2V5.7L12 2.5z" fill="#4f86f7"/><path d="M12 8.2a2.6 2.6 0 0 0-1.45 4.75v3.65a.8.8 0 0 0 .8.8h1.3a.8.8 0 0 0 .8-.8v-3.65A2.6 2.6 0 0 0 12 8.2z" fill="#ffffff"/></svg>LeanVault</span><button class="menu-close" type="button" aria-label="Dismiss autofill suggestions" title="Dismiss"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div><div class="choices"></div></div>`;
   const choices = root.querySelector<HTMLDivElement>(".choices")!;
   const close = root.querySelector<HTMLButtonElement>(".menu-close")!;
   close.addEventListener("pointerdown", (event) => event.preventDefault());
@@ -156,7 +156,7 @@ function showFieldMenu(input: HTMLInputElement): void {
     copy.append(name, username);
     const glyph = document.createElement("span");
     glyph.className = "fill-glyph";
-    glyph.textContent = "↗";
+    glyph.append(svgIcon("M15 3h6v6", "M10 14 21 3", "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"));
     button.append(icon, copy, glyph);
     button.addEventListener("pointerdown", (event) => event.preventDefault());
     button.addEventListener("click", () => void (totp ? fillTotp(item.id, input) : fill(item.id, input)));
@@ -166,7 +166,12 @@ function showFieldMenu(input: HTMLInputElement): void {
     const generate = document.createElement("button");
     generate.type = "button";
     generate.className = "generate-choice";
-    generate.textContent = "⚙  Generate and fill a password";
+    const icon = svgIcon(
+      "M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z",
+    );
+    const label = document.createElement("span");
+    label.textContent = "Generate and fill a password";
+    generate.append(icon, label);
     generate.addEventListener("pointerdown", (event) => event.preventDefault());
     generate.addEventListener("click", () => void generateAndFill(input, host));
     choices.append(generate);
@@ -180,7 +185,7 @@ function showFieldToggle(input: HTMLInputElement): void {
   if (!isUsernameField(input) || suggestions.length === 0) return;
   const host = overlayHost("leanvault-field-toggle", input);
   const root = host.shadowRoot!;
-  root.innerHTML = `<style>${styles}</style><button class="field-toggle" type="button" aria-label="Toggle LeanVault suggestions" aria-expanded="true" title="Show or hide LeanVault suggestions"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="16" height="18" rx="3"/><path d="M3 7h3M3 17h3"/><circle cx="13" cy="12" r="5"/><circle cx="13" cy="12" r="1.7"/><path d="M13 7v1.5M13 15.5V17M8 12h1.5M16.5 12H18"/></svg></button>`;
+  root.innerHTML = `<style>${styles}</style><button class="field-toggle" type="button" aria-label="Toggle LeanVault suggestions" aria-expanded="true" title="Show or hide LeanVault suggestions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 20 5.7v6.2c0 5.4-3.3 9.2-8 11.2-4.7-2-8-5.8-8-11.2V5.7L12 2.5z" fill="#ffffff"/><path d="M12 8.2a2.6 2.6 0 0 0-1.45 4.75v3.65a.8.8 0 0 0 .8.8h1.3a.8.8 0 0 0 .8-.8v-3.65A2.6 2.6 0 0 0 12 8.2z" fill="#1e40af"/></svg></button>`;
   const button = root.querySelector<HTMLButtonElement>(".field-toggle")!;
   button.addEventListener("pointerdown", (event) => event.preventDefault());
   button.addEventListener("click", () => {
@@ -320,7 +325,7 @@ function renderSavePrompt(prompt: SitePrompt): void {
   host.style.bottom = "auto";
   const root = host.shadowRoot!;
   root.innerHTML = `<style>${styles}</style><form class="prompt">
-    <div class="prompt-heading"><strong>${prompt.action === "update" ? "Update existing login" : "Save login to LeanVault"}</strong><button class="close" type="button" aria-label="Not now">×</button></div>
+    <div class="prompt-heading"><strong>${prompt.action === "update" ? "Update existing login" : "Save login to LeanVault"}</strong><button class="close" type="button" aria-label="Not now"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
     <label>Name<input class="prompt-name" maxlength="1000" required></label>
     <label>Username<input class="prompt-username" maxlength="1000"></label>
     <label>Password<div class="password-edit"><input class="prompt-password" type="password" maxlength="10000"><button class="show" type="button">Show</button></div></label>
@@ -605,16 +610,58 @@ async function request(value: ExtensionRequest): Promise<ResponseData> {
   return response.data;
 }
 
+function svgIcon(...paths: string[]): SVGSVGElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of paths) {
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
+}
+
 const styles = `
-  *{box-sizing:border-box;font-family:Inter,ui-sans-serif,system-ui,-apple-system,sans-serif}
-  button,input{font:inherit}button{cursor:pointer}.field-menu,.prompt{overflow:hidden;border:1px solid #525a67;border-radius:10px;background:#2e333c;color:#f6f7f9;box-shadow:0 10px 30px #0005}
-  .menu-title{display:flex;min-height:38px;align-items:center;justify-content:space-between;gap:8px;padding:5px 7px 5px 12px;border-bottom:1px solid #474e59;color:#aeb5c0;font-size:11px;font-weight:750}.menu-close{display:grid;width:28px;height:28px;padding:0;place-items:center;border:0;border-radius:7px;background:transparent;color:#c8cdd5;font-size:20px;line-height:1}.menu-close:hover,.menu-close:focus-visible{background:#414751;color:#fff;outline:none}
-  .field-toggle{display:grid;width:100%;height:100%;padding:4px;place-items:center;border:1px solid #69727f;border-radius:8px;background:#4b525e;color:#f3f4f6;box-shadow:0 2px 8px #0004}.field-toggle:hover,.field-toggle:focus-visible,.field-toggle.expanded{background:#626b78;outline:none}.field-toggle svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-  .choices{max-height:310px;overflow:auto}.choice,.generate-choice{display:flex;width:100%;align-items:center;gap:11px;padding:10px 12px;border:0;border-bottom:1px solid #454b55;background:#2e333c;color:#f6f7f9;text-align:left}
-  .choice:hover,.generate-choice:hover{background:#3a404a}.site-icon{display:grid;width:34px;height:34px;flex:none;overflow:hidden;place-items:center;border-radius:7px;background:#202630;color:#d7dce3;font-weight:800}.site-icon img{width:24px;height:24px;object-fit:contain}
-  .choice-copy{display:grid;min-width:0;flex:1;gap:2px}.choice-copy strong,.choice-copy span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.choice-copy strong{font-size:13px}.choice-copy span{color:#c1c6cf;font-size:11px}.fill-glyph{color:#b8bec8;font-size:22px}.generate-choice{justify-content:center;border-bottom:0;color:#e3e6eb;font-size:12px;font-weight:750}
-  .prompt{max-height:calc(100vh - 16px);overflow:auto;padding:14px}.prompt-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}.prompt-heading strong{font-size:14px}.close{width:28px;height:28px;border:0;border-radius:7px;background:transparent;color:#bec4cc;font-size:20px}.close:hover{background:#414751}
-  .prompt label{display:grid;gap:4px;margin-top:8px;color:#c7ccd4;font-size:10px;font-weight:750}.prompt input{width:100%;height:34px;padding:6px 9px;border:1px solid #555d69;border-radius:7px;background:#20252d;color:#f7f8fa;outline:none}.prompt input:focus{border-color:#9aa2ae}.password-edit{display:flex;gap:6px}.password-edit input{flex:1}.show{min-width:54px;border:1px solid #555d69;border-radius:7px;background:#3d444f;color:#fff;font-size:10px;font-weight:700}
-  .prompt-actions{display:flex;justify-content:flex-end;gap:7px;margin-top:13px}.prompt-actions button{height:34px;padding:0 13px;border:1px solid #59616d;border-radius:8px;font-size:11px;font-weight:750}.save{background:#a5acb7;color:#15181d}.dismiss{background:#343a44;color:#f3f4f6}
-  .toast{max-width:390px;padding:11px 14px;border:1px solid #555d69;border-radius:9px;background:#292e36;color:#fff;box-shadow:0 7px 24px #0005;font:12px Inter,system-ui,sans-serif}
+  *{box-sizing:border-box;font-family:Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
+  button,input{font:inherit}button{cursor:pointer}
+  .field-menu,.prompt{overflow:hidden;border:1px solid #283344;border-radius:12px;background:#141b26;color:#f1f5f9;box-shadow:0 14px 36px rgb(0 0 0 / 50%)}
+  .menu-title{display:flex;min-height:36px;align-items:center;justify-content:space-between;gap:8px;padding:5px 6px 5px 11px;border-bottom:1px solid #1f2836;background:#111722;color:#8b98ab;font-size:11px;font-weight:650}
+  .menu-brand{display:inline-flex;align-items:center;gap:6px;color:#cbd5e1}
+  .brand-glyph{width:14px;height:14px;display:block;flex:none}
+  .menu-close,.close{display:grid;width:24px;height:24px;padding:0;place-items:center;border:0;border-radius:6px;background:transparent;color:#8b98ab}
+  .menu-close svg,.close svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .menu-close:hover,.menu-close:focus-visible,.close:hover,.close:focus-visible{background:#222d3e;color:#f1f5f9;outline:none}
+  .field-toggle{display:grid;width:100%;height:100%;padding:3px;place-items:center;border:1px solid rgb(255 255 255 / 22%);border-radius:7px;background:linear-gradient(145deg,#4f86f7,#1e40af);color:#ffffff;box-shadow:0 2px 8px rgb(0 0 0 / 32%)}
+  .field-toggle:hover,.field-toggle:focus-visible,.field-toggle.expanded{filter:brightness(1.08);outline:none;box-shadow:0 0 0 2px rgb(59 130 246 / 38%)}
+  .field-toggle svg{width:82%;height:82%;display:block}
+  .choices{max-height:310px;overflow:auto;scrollbar-color:#334155 transparent;scrollbar-width:thin}
+  .choice,.generate-choice{display:flex;width:100%;align-items:center;gap:10px;padding:9px 11px;border:0;border-bottom:1px solid #1f2836;background:#141b26;color:#f1f5f9;text-align:left;transition:background-color 120ms ease}
+  .choice:hover,.generate-choice:hover{background:#1b2432}
+  .site-icon{display:grid;width:32px;height:32px;flex:none;overflow:hidden;place-items:center;border:1px solid #283344;border-radius:8px;background:#1a2332;color:#93c5fd;font-size:12.5px;font-weight:700}
+  .site-icon img{width:20px;height:20px;object-fit:contain;border-radius:3px}
+  .choice-copy{display:grid;min-width:0;flex:1;gap:1px}
+  .choice-copy strong,.choice-copy span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .choice-copy strong{font-size:12.5px;font-weight:600;color:#f1f5f9}
+  .choice-copy span{color:#8b98ab;font-size:11px}
+  .fill-glyph{display:grid;place-items:center;width:24px;height:24px;flex:none;color:#64748b}
+  .fill-glyph svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+  .choice:hover .fill-glyph{color:#93c5fd}
+  .generate-choice{justify-content:center;gap:7px;border-bottom:0;background:#111722;color:#93c5fd;font-size:12px;font-weight:600}
+  .generate-choice svg{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+  .prompt{max-height:calc(100vh - 16px);overflow:auto;padding:15px}
+  .prompt-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+  .prompt-heading strong{font-size:13.5px;font-weight:650}
+  .prompt label{display:grid;gap:4px;margin-top:9px;color:#cbd5e1;font-size:11px;font-weight:600}
+  .prompt input{width:100%;height:36px;padding:6px 10px;border:1px solid #283344;border-radius:8px;background:#0f151f;color:#f1f5f9;font-size:12.5px;outline:none}
+  .prompt input:focus{border-color:#3b82f6;box-shadow:0 0 0 3px rgb(59 130 246 / 24%)}
+  .password-edit{display:flex;gap:6px}.password-edit input{flex:1}
+  .show{min-width:54px;border:1px solid #283344;border-radius:8px;background:#1b2432;color:#cbd5e1;font-size:11px;font-weight:600}
+  .show:hover{background:#222d3e;color:#f1f5f9}
+  .prompt-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+  .prompt-actions button{height:34px;padding:0 14px;border:1px solid #283344;border-radius:8px;font-size:12px;font-weight:600}
+  .save{border-color:transparent;background:#2563eb;color:#ffffff}.save:hover{background:#3b82f6}
+  .dismiss{background:#1b2432;color:#cbd5e1}.dismiss:hover{background:#222d3e;color:#f1f5f9}
+  .toast{max-width:390px;padding:10px 13px;border:1px solid #283344;border-radius:10px;background:#141b26;color:#f1f5f9;box-shadow:0 10px 28px rgb(0 0 0 / 45%);font:500 12px Inter,system-ui,sans-serif}
 `;

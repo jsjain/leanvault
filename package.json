@@ -1,6 +1,6 @@
 {
   "name": "lean-vault-extension",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "description": "A lightweight, open-source browser extension for Vaultwarden-compatible servers.",
   "license": "GPL-3.0-only",
@@ -12,7 +12,12 @@
     "url": "https://github.com/jsjain/vaultwarden-chrome-extension/issues"
   },
   "homepage": "https://github.com/jsjain/vaultwarden-chrome-extension#readme",
-  "keywords": ["vaultwarden", "password-manager", "chrome-extension", "manifest-v3"],
+  "keywords": [
+    "vaultwarden",
+    "password-manager",
+    "chrome-extension",
+    "manifest-v3"
+  ],
   "packageManager": "pnpm@11.18.0",
   "type": "module",
   "engines": {
@@ -29,12 +34,12 @@
     "verify": "pnpm typecheck && pnpm test && pnpm build && pnpm check:dist && pnpm check:size"
   },
   "devDependencies": {
-    "@types/chrome": "0.2.9",
+    "@types/chrome": "0.3.10",
     "esbuild": "0.28.2",
-    "typescript": "7.0.2",
-    "vitest": "5.0.0"
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
   },
   "dependencies": {
-    "hash-wasm": "4.12.0"
+    "hash-wasm": "4.13.0"
   }
 }
